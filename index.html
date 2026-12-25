@@ -332,6 +332,7 @@
   .mcal .q-OFF, .lg .q-OFF { background:#4A352014; color:var(--mute); } .mcal .q-bad, .lg .q-bad { background:var(--color-danger-bg); color:var(--danger-text); }
   .mcal .q-LEAVE.lost { border-color:var(--color-danger); } .mcal .q-LEAVE.lost small { color:var(--danger-text); } .mcal .q-LEAVE:not(.lost) small { color:var(--success-text); }
   .mcal .soon { background:none; border:1px dashed #4A35202e; } .mcal .today { box-shadow:0 0 0 2px var(--accent); } .mcal .sel { outline:2px solid var(--text); outline-offset:1px; } .mcal button:disabled { opacity:.35; }
+  #testbar { display:flex; align-items:center; justify-content:space-between; gap:10px; margin:0 0 14px; } #testbar.hide { display:none; } #testbar .btn { margin:0; flex:none; }
   .lg { display:flex; flex-wrap:wrap; gap:6px 14px; margin-top:14px; font-size:12.5px; color:var(--mute); } .lg i { box-shadow:inset 0 0 0 1px #4A35202b; display:inline-block; width:14px; height:14px; border-radius:4px; margin-right:6px; vertical-align:-2px; }
   #mc-day { margin-top:14px; padding:14px; border-radius:14px; background:var(--card2); border:1px solid var(--line); font-size:14px; line-height:1.5; } #mc-day .res { font-size:15px; text-align:left; margin-top:4px; }
   /* 打卡画面：绿色 = 打好了，红色只写迟到 / 早退 */
@@ -374,6 +375,8 @@
 <body>
 <header><div class="brand"><img class="logo-img" src="icon-180.png" alt="TTB"><span class="sub">PUNCH<br>CARD</span></div><button id="logout" class="hide">Log out</button></header>
 <main>
+  <!-- 程序员正在用 TEST 店假员工的身份试 -->
+  <div class="warn hide" id="testbar"><span>Testing as <b id="testname"></b></span><button class="btn mini" id="testback">Stop testing</button></div>
   <!-- 登入 -->
   <section id="v-login" class="hide">
     <div class="hero">
@@ -458,8 +461,8 @@
     <div id="t-staff" class="hide"><div id="b-staff"></div></div>
     <div id="t-set" class="hide">
       <div class="card"><h2>Shops — clock-in area</h2><p class="mute">Staff can clock in only within this distance from the shop.</p><div id="b-shops"></div></div>
-      <div class="card"><h2>Add a branch</h2><div id="b-newbr"></div></div>
-      <div class="card"><h2>Start dates</h2><div id="b-start"></div></div>
+      <div class="card" id="set-new"><h2>Add a branch</h2><div id="b-newbr"></div></div>
+      <div class="card" id="set-start"><h2>Start dates</h2><div id="b-start"></div></div>
     </div>
     <div id="t-bleave" class="hide"><div id="b-leave"><p class="mute">Loading…</p></div></div>
     <div id="t-bclaims" class="hide"><div id="b-myclaim"></div><div id="b-claims"><p class="mute">Loading…</p></div></div>
@@ -485,21 +488,26 @@ function deviceId(){
   if (!d){ const a = new Uint8Array(16); crypto.getRandomValues(a); d = [...a].map(x => x.toString(16).padStart(2, '0')).join(''); store.set('device', d); }
   return d;
 }
+// 程序员用 TEST 店假员工的身份试：每个动作多送 as = 员工编号（后台只准 TEST 店的）；换身份就重新载入，两边的资料不会混
+const testAs = () => { try { return JSON.parse(store.get('testas') || 'null'); } catch (e){ return null; } };
+function setTestAs(x){ if (x) store.set('testas', JSON.stringify({id:x.id, name:x.name})); else store.del('testas'); location.reload(); }
 function call(action, extra){
-  const req = Object.assign({action, phone: store.get('phone'), device: deviceId()}, extra || {});
+  const t = testAs(), req = Object.assign({action, phone: store.get('phone'), device: deviceId()}, t ? {as:t.id} : {}, extra || {});
   return fetch(API_URL, {method:'POST', body: JSON.stringify(req)}).then(r => r.json());
 }
 // 上次的资料先显示（打开就看得到），后台回来再更新；换号码 / 登出就清掉
 const cache = {
-  key: k => 'c_' + k + '_' + store.get('phone'),
+  key: k => 'c_' + k + '_' + store.get('phone') + (testAs() ? '_t' + testAs().id : ''),
   get: k => { try { return JSON.parse(store.get(cache.key(k)) || 'null'); } catch (e){ return null; } },
   set: (k, v) => { if (v && v.ok) store.set(cache.key(k), JSON.stringify(v)); },
   clear(){ try { Object.keys(localStorage).filter(k => k.startsWith('ttbpunch_c_')).forEach(k => localStorage.removeItem(k)); } catch (e){} }
 };
-function show(id){ document.body.classList.toggle('login', id === 'v-login'); document.body.classList.toggle('staffview', id === 'v-staff'); document.body.classList.toggle('bossview', id === 'v-boss'); ['v-login', 'v-staff', 'v-boss', 'v-wait'].forEach(v => $('#' + v).classList.toggle('hide', v !== id)); $('#logout').classList.toggle('hide', id !== 'v-boss'); }
+function show(id){ document.body.classList.toggle('login', id === 'v-login'); document.body.classList.toggle('staffview', id === 'v-staff'); document.body.classList.toggle('bossview', id === 'v-boss'); ['v-login', 'v-staff', 'v-boss', 'v-wait'].forEach(v => $('#' + v).classList.toggle('hide', v !== id)); $('#logout').classList.toggle('hide', id !== 'v-boss');
+  const t = id === 'v-staff' && testAs(); $('#testbar').classList.toggle('hide', !t); $('#testname').textContent = t ? t.name : ''; $('#logout-me').classList.toggle('hide', !!t); }
+$('#testback').onclick = () => setTestAs(null);
 function msg(el, text, ok){ el.className = 'msg ' + (text ? (ok ? 'ok' : 'err') : ''); el.textContent = text || ''; }
 function netError(el){ return e => msg(el, 'No connection. Please check your mobile data and try again. (' + (e && e.message || e) + ')'); }
-function loginAgain(r){ if (r && r.error === 'LOGIN_AGAIN'){ store.del('in'); cache.clear(); show('v-login'); msg($('#login-msg'), 'Please log in again.'); return true; } return false; }
+function loginAgain(r){ if (r && r.error === 'Test staff not found.' && testAs()){ setTestAs(null); return true; } if (r && r.error === 'LOGIN_AGAIN'){ store.del('in'); store.del('testas'); cache.clear(); show('v-login'); msg($('#login-msg'), 'Please log in again.'); return true; } return false; }
 const DAY = ['Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday'];
 const MON = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
 // 排班文字（例 "WORK 1:30pm-10:30pm"、"OFF"）→ 颜色标签 + 时间
@@ -551,12 +559,12 @@ $('#b-login').onclick = () => {
   call('login', {pin, pin2: first ? pin2 : undefined}).then(r => {
     $('#b-login').disabled = false;
     if (!r.ok) return msg($('#login-msg'), r.error);
-    store.set('in', '1'); $('#pin').value = $('#pin2').value = ''; start();
+    store.del('testas'); store.set('in', '1'); $('#pin').value = $('#pin2').value = ''; start();
   }).catch(e => { $('#b-login').disabled = false; netError($('#login-msg'))(e); });
 };
 $('#logout').onclick = $('#logout-me').onclick = () => {
   if (!confirm('Log out?\n\nYou will need your PIN to log in again. You will not get any reminders until then.')) return;
-  if (store.get('push')){ call('pushOff').catch(() => {}); store.del('push'); } store.del('in'); cache.clear(); RO = RW = null; roOpen = ''; $('#pin-box').classList.add('hide'); $('#b-next').classList.remove('hide'); $('#phone').readOnly = false; $('#phone').value = store.get('phone'); show('v-login'); };
+  if (store.get('push')){ call('pushOff').catch(() => {}); store.del('push'); } store.del('in'); store.del('testas'); cache.clear(); RO = RW = null; roOpen = ''; $('#pin-box').classList.add('hide'); $('#b-next').classList.remove('hide'); $('#phone').readOnly = false; $('#phone').value = store.get('phone'); show('v-login'); };
 
 /* ---------- 员工 ---------- */
 let me = null;
@@ -1372,6 +1380,7 @@ function renderBoss(r){
   if (main && r.tickNever) N.push(['', 'Automatic reminders are not running yet.']);
   if (main && r.noShop) N.push(['', '<b>Step 1:</b> add your branches in More → Settings.']);
   else if (main && r.noStaff) N.push(['', '<b>Step 2:</b> add your staff in More → Staff.']);
+  if (r.myBranch === 'TEST') N.push(['', '<b>Programmer account.</b> You see every branch, but you can change only the TEST shop.' + (!(r.branches || []).includes('TEST') ? '<br><b>Step 1:</b> set up the TEST shop in More → Settings.' : !(r.staff || []).some(x => x.branch === 'TEST') ? '<br><b>Step 2:</b> add a test staff in More → Staff.' : '<br>To use the app like a staff: More → Staff → Test.')]);
   if (r.trial) N.push(['', `<b>Trial period.</b> Punches are saved, but there are no penalties${r.liveFrom ? ` until <b>${esc(longDate(r.liveFrom))}</b>` : main ? ' until you set the official start date in More → Settings' : ' yet'}.`]);
   $('#b-notes').innerHTML = N.map(([c, x]) => `<div class="warn ${c}" style="margin:0 0 14px">${x}</div>`).join('');
   const nts = r.notices || [];
@@ -1416,7 +1425,7 @@ function renderBoss(r){
     .map(([k, n, t, c]) => `<button data-sum="${k}" class="${n ? c : ''}"><b>${n}</b>${t}</button>`).join('');
   $('#b-sum').querySelectorAll('button').forEach(b => b.onclick = () => { const t = b.dataset.sum === 'wait' ? ['#b-clcard', '#b-lvcard', '#b-shcard', '#b-fixcard'].map(x => $(x)).find(x => !x.classList.contains('hide')) : $('#b-todaycard'); if (t) t.scrollIntoView({block:'start', behavior:'smooth'}); });
   $('#tab-staff').classList.toggle('hide', r.role !== 'boss');
-  $('#tab-set').classList.toggle('hide', !(r.role === 'boss' && r.myBranch === 'ALL'));
+  $('#tab-set').classList.toggle('hide', !(r.role === 'boss' && ['ALL', 'TEST'].includes(r.myBranch)));
   if (!editing) renderStaffList();
 }
 function loadBoss(){
@@ -1453,7 +1462,8 @@ document.querySelectorAll('#boss-nav button, #t-more .mrow').forEach(b => b.oncl
 
 /* ---------- 员工（老板新增 / 修改）、设定（店、分行、开始日期）---------- */
 const TYPE_L = {full:'Full-time', part:'Part-time', pb:'PB (probation)', notice:'Notice period (resigning)', wfh:'Work from home'};
-const ROLE_L = {staff:'Staff', boss:'Boss', viewer:'Viewer (shareholder)'};
+const ROLE_L = {staff:'Staff', boss:'Boss', viewer:'Viewer (shareholder)', dev:'Programmer (TEST shop)'};
+const noPhone = x => x.branch === 'TEST' && String(x.phone || '').startsWith('0000');      // 假员工没有电话
 let editing = null;   // 正在改的员工；null = 列表
 const hasPB = n => /\(\s*PB\s*\)/i.test(n);
 function loadManage(){
@@ -1472,18 +1482,20 @@ function renderStaffList(){
   const alsoHere = x => br && x.branch !== br && (x.also || []).includes(br);   // 主要分行在别间，也在这间做
   const work = m.staff.filter(x => x.active && x.role === 'staff' && (inBr(x) || alsoHere(x)));
   const groups = [['Full-time', work.filter(x => ['full', 'pb', 'notice'].includes(typ(x)))], ['Part-time', work.filter(x => typ(x) === 'part')],
-    ['Work from home', work.filter(x => typ(x) === 'wfh')], ['Boss & viewers', m.staff.filter(x => x.active && x.role !== 'staff' && (x.branch === 'ALL' || inBr(x)))]]
+    ['Work from home', work.filter(x => typ(x) === 'wfh')], ['Boss & viewers', m.staff.filter(x => x.active && x.role !== 'staff' && (x.branch === 'ALL' || x.role === 'dev' || inBr(x)))]]
     .filter(g => g[1].length);
-  const left = m.staff.filter(x => !x.active && (x.branch === 'ALL' || inBr(x)));
+  const left = m.staff.filter(x => !x.active && (x.branch === 'ALL' || x.role === 'dev' || inBr(x)));
   const row = x => `<div class="person row"${x.canEdit ? ` data-edit="${x.id}"` : ''}><span>${esc(x.name)}${typ(x) === 'pb' && !hasPB(x.name) ? '<span class="pb">PB</span>' : ''}${typ(x) === 'notice' ? '<span class="pb">NOTICE</span>' : ''}<br>
     ${typ(x) === 'notice' && x.active ? noticeLine(x) : ''}${x.active && x.role === 'staff' && x.canEdit && !x.joined && ['full', 'pb', 'notice'].includes(typ(x)) ? '<span class="flag">Joined date missing. Tap Edit.</span><br>' : ''}
-    <span class="mute">${x.role !== 'staff' ? esc(ROLE_L[x.role]) + ' · ' + (x.branch === 'ALL' ? 'All branches' : esc(titleCase(x.branch))) + ' · ' : ''}${alsoHere(x) ? 'Main: ' + esc(shortBr(x.branch)) + ' · ' : (x.also || []).length ? 'Also: ' + x.also.map(b => esc(shortBr(b))).join(', ') + ' · ' : ''}${x.locked ? 'Locked (wrong PIN)' : x.linked ? 'Phone linked' : 'Not set up yet'}${x.push === 'off' && x.linked && x.active ? ` · <span style="color:var(--danger-text)">Notifications off${x.pushSkip ? ' (allowed)' : ''}</span>` : ''}</span></span>
-    ${x.canEdit ? '<button class="btn light mini">Edit</button>' : '<span class="mute vo">View only</span>'}</div>`;
+    <span class="mute">${x.role !== 'staff' ? esc(ROLE_L[x.role]) + ' · ' + (x.role === 'dev' ? '' : (x.branch === 'ALL' ? 'All branches' : esc(titleCase(x.branch))) + ' · ') : ''}${alsoHere(x) ? 'Main: ' + esc(shortBr(x.branch)) + ' · ' : (x.also || []).length ? 'Also: ' + x.also.map(b => esc(shortBr(b))).join(', ') + ' · ' : ''}${noPhone(x) ? 'Test staff' : x.locked ? 'Locked (wrong PIN)' : x.linked ? 'Phone linked' : 'Not set up yet'}${x.push === 'off' && x.linked && x.active ? ` · <span style="color:var(--danger-text)">Notifications off${x.pushSkip ? ' (allowed)' : ''}</span>` : ''}</span></span>
+    ${m.dev && x.canEdit ? `<span class="vo" style="display:flex;gap:8px">${x.active && typ(x) !== 'wfh' ? `<button class="btn mini" data-test="${x.id}" style="margin:0">Test</button>` : ''}<button class="btn light mini" style="margin:0">Edit</button></span>` : x.canEdit ? '<button class="btn light mini">Edit</button>' : '<span class="mute vo">View only</span>'}</div>`;
+  if (m.dev && !m.shops.length){ el.innerHTML = '<p class="mute" style="margin:0">Please set up the TEST shop first (More → Settings).</p>'; return; }
   if (!m.branches.length){ el.innerHTML = '<p class="mute" style="margin:0">Please add a branch first (More → Settings).</p>'; return; }
   el.innerHTML = `<div class="card"><h2>Staff</h2><button class="btn" id="b-add" style="margin:0 0 4px">+ Add staff</button>`
     + groups.map(([t, l]) => `<div class="sgrp">${t} · ${l.length}</div>` + l.map(row).join('')).join('')
     + (left.length ? `<details class="left"><summary class="sgrp">Left · ${left.length}</summary>${left.map(row).join('')}</details>` : '') + '</div>';
   el.querySelectorAll('[data-edit]').forEach(d => d.onclick = () => { editing = m.staff.find(x => x.id === Number(d.dataset.edit)); renderStaffList(); window.scrollTo(0, 0); });
+  el.querySelectorAll('[data-test]').forEach(b => b.onclick = e => { e.stopPropagation(); setTestAs(m.staff.find(x => x.id === Number(b.dataset.test))); });
   $('#b-add').onclick = () => { editing = {id:0, name:'', phone:'', role:'staff', type:'full', branch: m.canAll ? (br || m.branches[0]) : m.myBranch, active:true, note:'', position:'', joined:'', confirmed:'', used:null}; renderStaffList(); window.scrollTo(0, 0); };
 }
 function noticeLine(x){
@@ -1492,15 +1504,15 @@ function noticeLine(x){
 }
 const LEAVE_FROM_DAY = '2027-01-01';
 function renderStaffForm(m, x){
-  const el = $('#b-staff'), isNew = !x.id;
+  const el = $('#b-staff'), isNew = !x.id, test = x.branch === 'TEST' && x.role === 'staff', real = m.branches.filter(b => b !== 'TEST');      // TEST 店的人跟真的分行分开
   const opt = (list, cur) => list.map(([v, l]) => `<option value="${esc(v)}"${v === cur ? ' selected' : ''}>${esc(l)}</option>`).join('');
-  const brs = m.canAll ? m.branches.map(b => [b, titleCase(b)]).concat([['ALL', 'All branches (boss / viewer)']]) : [[x.branch || m.myBranch, titleCase(x.branch || m.myBranch)]];
+  const brs = m.canAll && !test ? real.map(b => [b, titleCase(b)]).concat([['ALL', 'All branches (boss / viewer)']]) : [[x.branch || m.myBranch, titleCase(x.branch || m.myBranch)]];
   const reset = !isNew && (x.linked || x.locked), pskip = !isNew && x.push && x.role === 'staff', perm = !isNew && x.role === 'staff' && x.type !== 'wfh' && x.active;
   el.innerHTML = `<div class="form"><div class="card"><h2>Staff</h2>
     <div class="row"><b>${isNew ? 'Add staff' : esc(x.name)}</b><button class="btn light mini" id="f-back">Back</button></div>
     <label>Name</label><input id="f-name" type="text" value="${esc(x.name)}" autocomplete="off" autocapitalize="characters">
     <div class="hint">Use a different name for each person. The weekly roster list finds staff by this name.</div>
-    <label>Phone</label><input id="f-phone" type="tel" value="${esc(x.phone)}" placeholder="012 345 6789">
+    <label>Phone</label><input id="f-phone" type="tel" value="${esc(noPhone(x) ? '' : x.phone)}" placeholder="${test ? 'Not needed' : '012 345 6789'}">${test ? '<div class="hint">Test staff need no phone number. Tap Test in the list to use the app as this staff.</div>' : ''}
     <label>Type</label><select id="f-type">${opt(Object.entries(TYPE_L), x.type || 'full')}</select>
     <div id="f-notice" class="${x.type === 'notice' ? '' : 'hide'}"><div class="two"><div><label>Notice starts</label><input type="date" id="f-nfrom" value="${esc((x.notice || {}).from || '')}"></div>
       <div><label>Last day</label><input type="date" id="f-nlast" value="${esc((x.notice || {}).last || '')}"></div></div>
@@ -1508,20 +1520,20 @@ function renderStaffForm(m, x){
       <div class="hint">Only because this notice starts before the system counts leave (January 2027). Enter the days left after all December 2026 leave.</div></div>
       <div class="hint" id="f-nauto">Days left are counted by the system. Nothing to fill in.</div>
       <div class="hint">From the start date, AL / PH, MC and hospital MC stop increasing and do not refresh on 1 January.</div></div>
-    <label>Branch${m.branches.length > 1 ? ' (main)' : ''}</label><select id="f-branch"${m.canAll ? '' : ' disabled'}>${opt(brs, x.branch)}</select>
-    ${m.branches.length > 1 ? `<div id="f-also-box"><label>Also works at</label><div id="f-also">${m.branches.map(b => `<label class="chk"><input type="checkbox" value="${esc(b)}"${(x.also || []).includes(b) ? ' checked' : ''}> ${esc(titleCase(b))}</label>`).join('')}</div>
+    <div id="f-br-box"><label>Branch${real.length > 1 && !test ? ' (main)' : ''}</label><select id="f-branch"${m.canAll && !test ? '' : ' disabled'}>${opt(brs, x.branch)}</select></div>
+    ${real.length > 1 && !test ? `<div id="f-also-box"><label>Also works at</label><div id="f-also">${real.map(b => `<label class="chk"><input type="checkbox" value="${esc(b)}"${(x.also || []).includes(b) ? ' checked' : ''}> ${esc(titleCase(b))}</label>`).join('')}</div>
     <div class="hint">The main branch makes the roster. The other branch can also add shifts for this staff.</div></div>` : ''}
     <div id="f-dates"><label>Position</label><input id="f-pos" type="text" maxlength="60" value="${esc(x.position || '')}" placeholder="e.g. Cashier">
       <div class="two"><div><label>Date joined</label><input id="f-join" type="date" value="${esc(x.joined || '')}"></div><div id="f-conf-box"><label>Date confirmed</label><input id="f-conf" type="date" value="${esc(x.confirmed || '')}"></div></div>
       <div class="hint" id="f-conf-hint"></div>
       <div id="f-used"><label>Leave already used in ${m.year}, before this app (days)</label><div class="two" style="grid-template-columns:repeat(3,minmax(0,1fr))">${[['ap', 'AL / PH'], ['mc', 'MC'], ['hmc', 'Hosp. MC']].map(([k, l]) => `<div><label style="margin-top:0">${l}</label><input id="f-u-${k}" type="number" inputmode="numeric" min="0" max="60" value="${x.used ? Number(x.used[k]) || 0 : 0}"></div>`).join('')}</div></div></div>
-    ${m.canAll ? `<label>Role</label><select id="f-role"${x.id === m.me ? ' disabled' : ''}>${opt(Object.entries(ROLE_L), x.role)}</select>` : ''}
+    ${m.canAll && !test ? `<label>Role</label><select id="f-role"${x.id === m.me ? ' disabled' : ''}>${opt(Object.entries(ROLE_L), x.role)}</select><div class="hint hide" id="f-devhint">Sees every branch, but can change only the TEST shop. Staff do not see the TEST shop, and it is not in your reports.</div>` : ''}
     <label>Status</label><select id="f-active"${x.id === m.me ? ' disabled' : ''}>${opt([['yes', 'Working'], ['no', 'Left (resigned)']], x.active ? 'yes' : 'no')}</select>
     <div id="f-left" class="hide"><label>Last day</label><input id="f-lefton" type="date" value="${esc(x.leftOn || '')}"><div class="hint">Empty = today.</div></div>
     <label>Note</label><input id="f-note" type="text" value="${esc(x.note)}">
     <button class="btn" id="f-save">${isNew ? 'Add staff' : 'Save'}</button>
     <div class="msg" id="f-msg"></div>
-    ${isNew ? '<p class="mute">The new staff logs in with this phone number and sets a PIN.</p>' : '<details class="left" id="f-hist"><summary class="sgrp">History</summary><div class="mute">Loading…</div></details>'}</div>
+    ${isNew && test ? '' : isNew ? '<p class="mute">The new staff logs in with this phone number and sets a PIN.</p>' : '<details class="left" id="f-hist"><summary class="sgrp">History</summary><div class="mute">Loading…</div></details>'}</div>
     ${pskip || perm ? `<div class="card"><h2>Permissions</h2><p class="mute" style="margin:0 0 4px">Saved when you tick.</p>
       ${perm ? `<label class="chk"><input type="checkbox" id="f-claim"${x.canClaim ? ' checked' : ''}> Can send claims (shop purchases)</label>
       <label class="chk"><input type="checkbox" id="f-petty"${x.petty ? ' checked' : ''}> Keeps the petty cash of this shop</label>
@@ -1535,11 +1547,12 @@ function renderStaffForm(m, x){
   $('#f-back').onclick = () => { editing = null; renderStaffList(); };
   // 主要分行那一间不用勾；ALL（老板 / 股东）不用选
   const alsoSync = () => { const box = $('#f-also-box'); if (!box) return; const main = $('#f-branch').value;
-    box.style.display = main === 'ALL' ? 'none' : '';
+    box.style.display = main === 'ALL' || ($('#f-role') && $('#f-role').value === 'dev') ? 'none' : '';
     box.querySelectorAll('input').forEach(c => { const me = c.value === main; c.disabled = me; if (me) c.checked = false; c.parentNode.style.display = me ? 'none' : ''; }); };
   $('#f-branch').onchange = alsoSync; alsoSync();
   // 入职 / 转正：全职、notice 要两个，PB 只要入职，兼职都可以不写；老板 / 股东不用
   const dateSync = () => { const staffR = !$('#f-role') || $('#f-role').value === 'staff', ty = $('#f-type').value, nt = staffR && ty === 'notice', from = $('#f-nfrom').value;
+    if ($('#f-role')){ const dv = $('#f-role').value === 'dev'; $('#f-br-box').classList.toggle('hide', dv); $('#f-devhint').classList.toggle('hide', !dv); alsoSync(); }
     $('#f-dates').classList.toggle('hide', !staffR); $('#f-type').disabled = !staffR; $('#f-conf-box').style.visibility = ['full', 'notice'].includes(ty) ? '' : 'hidden'; $('#f-used').classList.toggle('hide', !['full', 'pb'].includes(ty) && !(nt && from > LEAVE_FROM_DAY));
     $('#f-conf-hint').textContent = ty === 'full' ? 'Leave can be used from the date confirmed. Not confirmed yet? Choose PB (probation).' : ty === 'pb' ? 'Leave is counted from the date joined, and can be used after confirmation.' : '';
     $('#f-notice').classList.toggle('hide', !nt); $('#f-nleft').classList.toggle('hide', !from || from > LEAVE_FROM_DAY); $('#f-nauto').classList.toggle('hide', !(from > LEAVE_FROM_DAY)); };
@@ -1611,18 +1624,19 @@ async function pickGps(key, btn, after){
   shopGps[key] = g; after();
 }
 function renderShops(){
-  const m = cache.get('manage'); if (!m || !m.canAll) return;
+  const m = cache.get('manage'); if (!m || !(m.canAll || m.dev)) return;
+  $('#set-new').classList.toggle('hide', !!m.dev && m.shops.length > 0); $('#set-start').classList.toggle('hide', !!m.dev); $('#set-new h2').textContent = m.dev ? 'Set up the TEST shop' : 'Add a branch';
   const loc = (g, s) => g ? `<b class="sync">New:</b> ${g.lat.toFixed(5)}, ${g.lng.toFixed(5)}${g.typed ? '' : ` (±${Math.round(g.acc)} m)`} · <a href="https://maps.google.com/?q=${g.lat},${g.lng}" target="_blank" rel="noopener">check on map</a>` : `${Number(s.lat).toFixed(5)}, ${Number(s.lng).toFixed(5)}`;
   $('#b-shops').innerHTML = m.shops.map(s => `<div class="shop" data-shop="${esc(s.branch)}"><b>${esc(titleCase(s.branch))}</b> <span class="mute">short name ${esc(shortBr(s.branch))}</span>
     <label>Clock-in distance (metres)</label><input type="number" inputmode="numeric" min="30" max="1000" class="s-r" value="${esc(shopDraft[s.branch] ?? s.radius_m)}">
     <div class="mute" style="margin-top:8px">Shop location: ${loc(shopGps[s.branch], s)} · <a href="https://maps.google.com/?q=${Number(s.lat)},${Number(s.lng)}" target="_blank" rel="noopener">map</a></div>
-    <button class="btn light s-gps">Use my current location</button><button class="btn light mini s-type" style="margin-top:8px">Type the location</button><button class="btn s-save">Save</button><button class="btn light mini s-drop" style="margin-top:8px">Remove this branch</button><div class="s-msgw"><div class="msg"></div></div></div>`).join('') || '<p class="mute" style="margin:8px 0 0">No branches yet. Add the first one below.</p>';
+    <button class="btn light s-gps">Use my current location</button><button class="btn light mini s-type" style="margin-top:8px">Type the location</button><button class="btn s-save">Save</button>${m.dev ? '' : '<button class="btn light mini s-drop" style="margin-top:8px">Remove this branch</button>'}<div class="s-msgw"><div class="msg"></div></div></div>`).join('') || `<p class="mute" style="margin:8px 0 0">${m.dev ? 'No TEST shop yet. Set it up below.' : 'No branches yet. Add the first one below.'}</p>`;
   $('#b-shops').querySelectorAll('.shop').forEach(d => {
     const br = d.dataset.shop;
     d.querySelector('.s-r').oninput = e => { shopDraft[br] = e.target.value; };
     d.querySelector('.s-gps').onclick = e => pickGps(br, e.target, renderShops);
     d.querySelector('.s-type').onclick = () => typeLoc(br, renderShops);
-    d.querySelector('.s-drop').onclick = async () => { const mm = d.querySelector('.s-msgw .msg'); if (!confirm(`Remove ${titleCase(br)}? Old records stay.`)) return;
+    if (!m.dev) d.querySelector('.s-drop').onclick = async () => { const mm = d.querySelector('.s-msgw .msg'); if (!confirm(`Remove ${titleCase(br)}? Old records stay.`)) return;
       try { const q = await call('shopDrop', {branch:br}); if (loginAgain(q)) return; if (!q.ok) return msg(mm, q.error); await loadManage(); loadBoss(); } catch (e){ netError(mm)(e); } };
     d.querySelector('.s-save').onclick = async () => {
       const mm = d.querySelector('.s-msgw .msg'), g = shopGps[br], radius = Number(d.querySelector('.s-r').value);
@@ -1636,23 +1650,24 @@ function renderShops(){
     };
   });
   const nb = $('#b-newbr'), keep = nb.querySelector('#n-name') ? {name:nb.querySelector('#n-name').value, r:nb.querySelector('#n-r').value} : {name:'', r:150};
-  nb.innerHTML = `<label>Branch name</label><input type="text" id="n-name" value="${esc(keep.name)}" placeholder="e.g. TAMAN MELATI" autocapitalize="characters">
+  if (m.dev) keep.name = 'TEST';
+  nb.innerHTML = `<label${m.dev ? ' class="hide"' : ''}>Branch name</label><input type="text" id="n-name"${m.dev ? ' class="hide"' : ''} value="${esc(keep.name)}" placeholder="e.g. TAMAN MELATI" autocapitalize="characters">
     <label>Clock-in distance (metres)</label><input type="number" inputmode="numeric" id="n-r" value="${esc(keep.r)}">
-    <div class="mute" style="margin-top:8px">Stand inside the new shop and press the button, or type the location from Google Maps.${shopGps._new ? '<br>' + loc(shopGps._new) : ''}</div>
-    <button class="btn light" id="n-gps">Use my current location</button><button class="btn light mini" id="n-type" style="margin-top:8px">Type the location</button><button class="btn" id="n-add">Add branch</button><div class="msg" id="n-msg"></div>`;
+    <div class="mute" style="margin-top:8px">${m.dev ? 'Test staff can clock in here, for example at your home or office.' : 'Stand inside the new shop and press the button, or type the location from Google Maps.'}${shopGps._new ? '<br>' + loc(shopGps._new) : ''}</div>
+    <button class="btn light" id="n-gps">Use my current location</button><button class="btn light mini" id="n-type" style="margin-top:8px">Type the location</button><button class="btn" id="n-add">${m.dev ? 'Set up the TEST shop' : 'Add branch'}</button><div class="msg" id="n-msg"></div>`;
   $('#n-type').onclick = () => typeLoc('_new', renderShops);
-  renderStart(m);
+  if (!m.dev) renderStart(m);
   $('#n-gps').onclick = e => pickGps('_new', e.target, renderShops);
   $('#n-add').onclick = async () => {
     const mm = $('#n-msg'), name = $('#n-name').value.trim();
     if (!name) return msg(mm, 'Please enter the branch name.');
     if (!shopGps._new) return msg(mm, 'Please set the location first.');
-    if (!confirm(`Add branch ${name.toUpperCase()}?`)) return;
+    if (!m.dev && !confirm(`Add branch ${name.toUpperCase()}?`)) return;
     try {
       const r = await call('shopSave', {branch:name, radius:Number($('#n-r').value), gps:shopGps._new, newBranch:true});
       if (loginAgain(r)) return;
       if (!r.ok) return msg(mm, r.error);
-      delete shopGps._new; nb.innerHTML = ''; await loadManage(); loadBoss(); msg($('#n-msg'), 'Branch added.', true);
+      delete shopGps._new; nb.innerHTML = ''; await loadManage(); loadBoss(); if (!m.dev) msg($('#n-msg'), 'Branch added.', true);
     } catch (e){ netError(mm)(e); }
   };
 }
@@ -2237,6 +2252,7 @@ function start(){
   if (old) view(old); else show('v-wait');
   call('me').then(r => {
     if (loginAgain(r)) return;
+    if (!r.ok && testAs()) return setTestAs(null);
     if (!r.ok){ cache.clear(); show('v-login'); return msg($('#login-msg'), r.error); }
     cache.set('me', r);
     if (!old || old.role !== r.role) view(r); else if (r.role === 'staff') renderMe(r);
